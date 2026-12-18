@@ -1,0 +1,26 @@
+---
+- name: Verify all installed tools
+  hosts: agentserver
+
+  tasks:
+
+    - name: Check installed tool versions
+      command: "{{ item }}"
+      loop:
+        - java -version
+        - mvn -version
+        - docker --version
+        - sonar-scanner --version
+        - trivy --version
+        - git --version
+      register: tool_versions
+      changed_when: false
+
+    - name: Display installed tool versions
+      debug:
+        msg: "{{ item.cmd | join(' ') }}: {{ item.stdout }} {{ item.stderr }}"
+      loop: "{{ tool_versions.results }}"
+
+    - name: Verify Docker service
+      command: systemctl is-active docker
+      changed_when: false

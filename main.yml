@@ -1,0 +1,21 @@
+---
+- name: Install dependencies
+  import_playbook: playbooks/dependencies.yml
+
+- name: Install Java
+  import_playbook: playbooks/java.yml
+
+- name: Install Maven
+  import_playbook: playbooks/maven.yml
+
+- name: Install Docker
+  import_playbook: playbooks/docker.yml
+
+- name: Install SonarQube Scanner
+  import_playbook: playbooks/sonarqube-scanner.yml
+
+- name: Install Trivy
+  import_playbook: playbooks/trivy.yml
+
+- name: Verify all installations
+  import_playbook: playbooks/verify.yml
