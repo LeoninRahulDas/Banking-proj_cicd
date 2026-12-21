@@ -1,0 +1,221 @@
+
+pipeline {
+
+    agent {
+        label 'AGENT-01'
+    }
+
+    tools {
+        jdk 'java21'
+        maven 'maven3'
+    }
+
+    environment {
+        DOCKER_USER_NAME = 'leorahuldas'
+        IMAGE_TAG = "${BUILD_NUMBER}"
+        SCANNER_HOME = tool 'sonar-scanner'
+
+        SERVICES = 'user-service,account-service,transaction-service,loan-service,notification-service'
+    }
+
+    options {
+        timestamps()
+        skipDefaultCheckout()
+        disableConcurrentBuilds()
+    }
+
+    stages {
+
+        stage('Git Checkout') {
+            steps {
+                git branch: 'master',
+                    credentialsId: 'github_id',
+                    url: 'https://github.com/LeoninRahulDas/Banking-proj_cicd.git'
+            }
+        }
+
+        stage('Maven Build and Test') {
+            parallel {
+
+                stage('user-service') {
+                    steps {
+                        dir('user-service') {
+                            sh 'mvn clean verify'
+                        }
+                    }
+                }
+
+                stage('account-service') {
+                    steps {
+                        dir('account-service') {
+                            sh 'mvn clean verify'
+                        }
+                    }
+                }
+
+                stage('transaction-service') {
+                    steps {
+                        dir('transaction-service') {
+                            sh 'mvn clean verify'
+                        }
+                    }
+                }
+
+                stage('loan-service') {
+                    steps {
+                        dir('loan-service') {
+                            sh 'mvn clean verify'
+                        }
+                    }
+                }
+
+                stage('notification-service') {
+                    steps {
+                        dir('notification-service') {
+                            sh 'mvn clean verify'
+                        }
+                    }
+                }
+            }
+
+            post {
+                always {
+                    junit '**/target/surefire-reports/*.xml'
+                }
+            }
+        }
+
+        stage('SonarQube Analysis and Quality Gate') {
+            steps {
+                script {
+                    for (service in SERVICES.split(',')) {
+
+                        dir(service) {
+
+                            withSonarQubeEnv('SonarQube') {
+                                sh """
+                                    ${SCANNER_HOME}/bin/sonar-scanner \
+                                    -Dsonar.projectKey=${service} \
+                                    -Dsonar.projectName=${service} \
+                                    -Dsonar.sources=src/main \
+                                    -Dsonar.java.binaries=target/classes
+                                """
+                            }
+
+                            timeout(time: 10, unit: 'MINUTES') {
+                                waitForQualityGate abortPipeline: true
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Docker Image Build') {
+            parallel {
+
+                stage('User Image') {
+                    steps {
+                        dir('user-service') {
+                            sh 'docker build -t $DOCKER_USER_NAME/user-service:$IMAGE_TAG .'
+                        }
+                    }
+                }
+
+                stage('Account Image') {
+                    steps {
+                        dir('account-service') {
+                            sh 'docker build -t $DOCKER_USER_NAME/account-service:$IMAGE_TAG .'
+                        }
+                    }
+                }
+
+                stage('Transaction Image') {
+                    steps {
+                        dir('transaction-service') {
+                            sh 'docker build -t $DOCKER_USER_NAME/transaction-service:$IMAGE_TAG .'
+                        }
+                    }
+                }
+
+                stage('Loan Image') {
+                    steps {
+                        dir('loan-service') {
+                            sh 'docker build -t $DOCKER_USER_NAME/loan-service:$IMAGE_TAG .'
+                        }
+                    }
+                }
+
+                stage('Notification Image') {
+                    steps {
+                        dir('notification-service') {
+                            sh 'docker build -t $DOCKER_USER_NAME/notification-service:$IMAGE_TAG .'
+                        }
+                    }
+                }
+            }
+        }
+
+        stage('Trivy Image Scan') {
+            steps {
+                script {
+                    for (service in SERVICES.split(',')) {
+
+                        sh """
+                            trivy image \
+                                --severity HIGH,CRITICAL \
+                                --exit-code 1 \
+                                ${DOCKER_USER_NAME}/${service}:${IMAGE_TAG}
+                        """
+                    }
+                }
+            }
+        }
+
+        stage('Docker Push') {
+            steps {
+                withCredentials([
+                    usernamePassword(
+                        credentialsId: 'docker_id',
+                        usernameVariable: 'DOCKER_USER',
+                        passwordVariable: 'DOCKER_TOKEN'
+                    )
+                ]) {
+                    sh '''
+                        set +x
+
+                        export DOCKER_CONFIG=$(mktemp -d)
+
+                        trap 'rm -rf "$DOCKER_CONFIG"' EXIT
+
+                        echo "$DOCKER_TOKEN" | docker login \
+                            -u "$DOCKER_USER" \
+                            --password-stdin
+
+                        for service in $(echo "$SERVICES" | tr ',' ' ')
+                        do
+                            docker push "$DOCKER_USER_NAME/$service:$IMAGE_TAG"
+                        done
+
+                        docker logout
+                    '''
+                }
+            }
+        }
+    }
+
+    post {
+
+        success {
+            echo 'All microservices built, scanned and pushed successfully.'
+        }
+
+        failure {
+            echo 'Pipeline failed. Please check the build logs.'
+        }
+
+        always {
+            echo 'Pipeline execution completed.'
+        }
+    }
+}
