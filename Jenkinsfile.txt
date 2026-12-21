@@ -6,8 +6,8 @@ pipeline {
     }
 
     tools {
-        JAVA_HOME 'java21'
-        Maven 'maven3'
+        jdk 'java21'
+        maven 'maven3'
     }
 
     environment {
