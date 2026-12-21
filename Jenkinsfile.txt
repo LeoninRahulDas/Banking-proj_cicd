@@ -111,6 +111,19 @@ pipeline {
             }
         }
 
+stage('Verify Docker Access') {
+    steps {
+        sh '''
+            hostname
+            whoami
+            id
+            groups
+            ls -l /var/run/docker.sock
+            docker ps
+        '''
+    }
+}
+
         stage('Docker Image Build') {
             parallel {
 
